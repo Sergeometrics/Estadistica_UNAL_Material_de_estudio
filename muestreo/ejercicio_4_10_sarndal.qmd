@@ -1,0 +1,137 @@
+# Contexto y datos
+
+El enunciado dado describe un muestreo en 2 etapas:
+
+- Etapa 1. Muestra *Poisson* de los $N_I = 284$ municipios suecos, con probabilidad de inclusión proporcional al tamaño del municipio y tamaño esperado $n_1 = 10$.
+- Etapa 2. De cada municipio seleccionado, una muestra MAS de $n_2 = 100$ individuos; se observa el número de asalariados.
+
+Se realiza la copia de los datos en un data.frame desde el cual se va a trabajar 
+
+```{r}
+
+datos <- data.frame(
+  Municipio = c("10", "19", "86", "89", "101", "114", "129", "133", "157", "160",
+                "236", "242", "266", "283"),
+  N_i      = c(59665, 26052, 29885, 15151, 48839, 230381, 27784, 12639, 30355, 13408,
+                87621, 18600, 8664, 9969),
+  y_i      = c(72, 83, 76, 74, 76, 81, 74, 75, 75, 80, 79, 75, 78, 75)
+)
+N     <- 8327484   
+n1    <- 10        
+n2    <- 100       # MAS dentro del municipio
+n_mun <- 284       
+
+datos
+data.frame(N = N, n1 = n1, n2 = n2,
+           m_observado = nrow(datos),
+           n_municipios_poblacion = n_mun,
+           suma_y = sum(datos$y_i),
+           N_seleccionados = sum(datos$N_i),
+           N_seleccionados_porc = 100 * sum(datos$N_i) / N)
+```
+
+# Etapa 1: probabilidades de inclusión 
+
+Con $N = \sum_{i=1}^{284} N_i$:
+
+$$\pi_i = n_1 \frac{N_i}{N}, \qquad \sum_{i=1}^{284}\pi_i = n_1 = 10 .$$
+
+```{r}
+datos$pi_i    <- n1 * datos$N_i / N
+datos$phat_i  <- datos$y_i / n2                 
+datos$t_i_hat <- datos$N_i * datos$y_i / n2     
+
+tabla <- datos[, c("Municipio", "N_i", "y_i", "phat_i", "pi_i", "t_i_hat")]
+names(tabla) <- c("Mun.", "N_i", "y_i", "phat_i", "pi_i", "t_hat_i")
+
+```
+
+# Segunda etapa  y estimador $\pi$ (a)
+
+Dentro del municipio $i$: $\pi_{k\mid i} = n_2/N_i$, de modo què el total de asalariados del municipio se estima tal que:
+
+$$\hat t_i = \sum_{k \in s_i}\frac{y_k}{\pi_{k\mid i}} = \frac{N_i}{n_2}\,y_i .$$
+
+El estimador $\pi$ de dos etapas es $\hat t_\pi = \sum_{i \in s_1} \hat t_i/\pi_i$ y, al sustituir $\pi_i = n_1 N_i / N$, el tamaño del municipio se cancela:
+
+$$\hat t_\pi = \sum_{i \in s_1}\frac{N_i y_i / n_2}{n_1 N_i / N}
+              = \frac{N}{n_1 n_2}\sum_{i \in s_1} y_i
+              = \frac{N}{1000}\,(1073) .$$
+
+```{r}
+datos$t_gorrito <- datos$t_i_hat / datos$pi_i   # "expansión" por 1/pi_i (columna engañosa)
+
+t_hat_pi <- sum(datos$t_i_hat / datos$pi_i)
+p_hat    <- t_hat_pi / N
+
+data.frame(
+  t_hat_pi   = t_hat_pi,
+  p_hat      = p_hat,
+  p_hat_pct  = 100 * p_hat,
+  nota       = "sum(y_i)/n1 = 1073/10 = 107.3 %"
+)
+```
+
+Insesgo en el diseño. Con $E[I_i]=\pi_i$ y selección Poisson (independiente),
+
+$$E(\hat p) = \frac{1}{N}\sum_{i} \frac{E[\hat t_i I_i]}{\pi_i}$$
+            $$= \frac{1}{N}\sum_i \frac{\pi_i t_i}{\pi_i}$$
+           $$= \frac{1}{N}\sum_i N_i p_i = P,$$
+
+con $P$ como el porcentaje poblacional. Es decir, 107,3 %  (el cuales un valor insesgado en diseño pero imposible)
+
+ el Poisson esperaba $n_1 = 10$ municipios y entregó $m = 14$. Como el divisor del estimador $\pi$ es el $n_1$ fijo (no el $m$ realizado), la estimación se infla por el factor $14/10 = 1{,}4$.
+
+# Varianza (b)
+
+## Varianza de diseño
+
+Con Poisson en la 1.ª etapa, $\pi_{ij} = \pi_i \pi_j$ para $i \ne j$: los términos cruzados se anulan y sólo queda la diagonal $\pi_{ii} - \pi_i^2 = \pi_i(1-\pi_i)$. La varianza de diseño se descompone en un término de selección de municipios (entre) y otro dentro de municipios (dentro):
+
+$$V(\hat t_\pi) = \sum_{i=1}^{284}\Big[(1-\pi_i)\frac{t_i^2}{\pi_i} + \frac{V_i}{\pi_i}\Big]$$
+$$
+V_i = \mathrm{Var}(\hat t_i) = N_i^2\Big(1-\frac{n_2}{N_i}\Big)\frac{\sigma_i^2}{n_2},$$
+
+con $\sigma_i^2 = p_i(1-p_i)\,\dfrac{N_i}{N_i-1}$ la varianza poblacional del asalariado dentro del municipio (el $1/\pi_i$ —y no $1/\pi_i^2$— es lo que hace que el total poblacional $N$ no aparezca dentro de $V_i$).
+
+## Estimador insesgado
+
+el estimador de una función $f_i$ del municipio se obtiene como $\sum_{i\in s_1}\hat f_i/\pi_i$:
+
+- el estimador de $\sum_i (1-\pi_i)t_i^2/\pi_i$ es $\sum_{i\in s_1}(1-\pi_i)\hat t_i^2/\pi_i^2$ (el $1/\pi_i$ que ya lleva el término se multiplica por el peso $1/\pi_i$ de la regla HT);
+- el estimador de $\sum_i V_i/\pi_i$ es $\sum_{i\in s_1}\hat V_i/\pi_i^2$, con $\hat V_i = N_i^2(1-n_2/N_i)\,\hat p_i(1-\hat p_i)/(n_2-1)$ (MAS dentro del municipio, $y$ binaria).
+
+$$\widehat V(\hat t_\pi) = \sum_{i\in s_1}\Big[(1-\pi_i)\frac{\hat t_i^2}{\pi_i^2}
++ \frac{\hat V_i}{\pi_i^2}\Big].$$
+
+```{r}
+datos$Var_i_hat <- datos$N_i^2 * (1 - n2 / datos$N_i) *
+                   datos$phat_i * (1 - datos$phat_i) / (n2 - 1)
+
+datos$contrib_V1 <- (1 - datos$pi_i) * datos$t_i_hat^2 / datos$pi_i^2
+datos$contrib_V2 <- datos$Var_i_hat / datos$pi_i^2
+
+V1_hat <- sum(datos$contrib_V1)
+V2_hat <- sum(datos$contrib_V2)
+V_hat_t <- V1_hat + V2_hat
+V_hat_p <- V_hat_t / N^2
+se_hat_p <- sqrt(V_hat_p)
+
+tabla_var <- datos[, c("Municipio", "N_i", "y_i", "pi_i", "t_i_hat",
+                       "contrib_V1", "contrib_V2")]
+names(tabla_var) <- c("Mun.", "N_i", "y_i", "pi_i", "t_hat_i",
+                      "contrib. etapa 1", "contrib. etapa 2")
+
+data.frame(
+  V1_hat      = V1_hat,
+  V2_hat      = V2_hat,
+  V_hat_t     = V_hat_t,
+  V_hat_p     = V_hat_p,
+  SE_hat_p_pp = 100 * se_hat_p,
+  IC95_inf    = 100 * (p_hat - 1.96 * se_hat_p),
+  IC95_sup    = 100 * (p_hat + 1.96 * se_hat_p),
+  peso_etapa1 = 100 * V1_hat / V_hat_t
+)
+```
+
+El sesgo de segundo orden. $E[(1-\pi_i)\hat t_i^2] = (1-\pi_i)(t_i^2 + V_i)$, de modo que el estimador anterior es insesgado salvo por el término $\sum_i (1-\pi_i)V_i/\pi_i$, que es tres órdenes de magnitud menor que $\widehat V(\hat t_\pi)$.
