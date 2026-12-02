@@ -591,3 +591,35 @@ boxplot(A,B,names=c("A Normal","B Asimétrica"),
 col=c("lightblue","lightgreen"),
 main="Igual media y varianza, distinta distribución")
 
+
+# ============================================================
+# Regresión lineal simple: muestra de 100 observaciones
+# ============================================================
+
+set.seed(2026)
+n_reg <- 100
+x_reg <- rnorm(n_reg, mean = 10, sd = 2)
+y_reg <- 5 + 2.5 * x_reg + rnorm(n_reg, mean = 0, sd = 3)
+
+datos_reg <- data.frame(x = x_reg, y = y_reg)
+modelo_reg <- lm(y ~ x, data = datos_reg)
+
+# Intervalos de confianza al 95% para el intercepto y la pendiente
+ic_coeficientes <- confint(modelo_reg, level = 0.95)
+
+# Intervalos para la respuesta media y para una observación individual
+nuevos_datos <- data.frame(x = c(8, 10, 12))
+ic_media <- predict(modelo_reg, newdata = nuevos_datos,
+                                                  interval = "confidence", level = 0.95)
+ic_prediccion <- predict(modelo_reg, newdata = nuevos_datos,
+                                                             interval = "prediction", level = 0.95)
+
+resultados_regresion <- list(
+     coeficientes = coef(modelo_reg),
+     intervalos_confianza_coeficientes = ic_coeficientes,
+     valores_x = nuevos_datos,
+     intervalos_confianza_media = ic_media,
+     intervalos_prediccion_individual = ic_prediccion
+)
+
+resultados_regresion
