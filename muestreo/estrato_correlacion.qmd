@@ -1,0 +1,200 @@
+---
+title: "¿Cómo cambia el número de estratos cuando aumenta la correlación?"
+author: "Sergio Buitrago, Camilo Murcia"
+subtitle: "Muestreo Estadístico — Universidad Nacional de Colombia (2026-2)"
+---
+
+# Planteamiento
+
+Se quiere decidir cuántos estratos $H$ construir a partir de una variable cuantitativa $X$, relacionada con la variable de interés $Y$ mediante una correlación $\rho$. La estrategia es aumentar $\rho$ gradualmente y observar en qué momento se justifica un estrato adicional y en que momento no.
+
+Se usará la aproximación de Cochran para la razón entre la varianza con $H$ estratos y la varianza sin estratificar es:
+
+$$FR(H,\rho) = \frac{\rho^2}{H^2} + (1-\rho^2).$$
+
+El primer término disminuye al crear estratos; el segundo es el piso y no depende de $H$. Como solo aparece $\rho^2$, el signo no importa y se trabaja con $\rho \geq 0$.
+
+La ganancia relativa de pasar de $H$ a $H+1$ estratos es
+
+$$G(H,\rho) = 1 - \frac{FR(H+1,\rho)}{FR(H,\rho)}.$$
+
+Regla de decisión: $H^*$ es el menor $H$ para el cual $G(H,\rho) < \delta$, con $\delta = 0{,}05$. La ganancia $G$ decrece en $H$ (comprobado numéricamente), así que después de $H^*$ ningún estrato adicional vuelve a superar el umbral.
+
+```{r}
+
+
+
+FR <- function(H, rho) rho^2 / H^2 + (1 - rho^2)
+
+
+ganancia <- function(H, rho) 1 - FR(H + 1, rho) / FR(H, rho)
+
+
+H_estrella <- function(rho, delta = 0.05) {
+  H <- 1
+  while (ganancia(H, rho) >= delta) H <- H + 1
+  H
+}
+
+delta <- 0.05
+```
+
+# ¿A partir de qué correlación se necesita otro estrato?
+
+Despejando $\rho$ en $G(H,\rho) < \delta$ se obtiene que $H$ estratos son suficientes siempre que
+
+$$\rho < \rho_H^* = \sqrt{\frac{\delta}{\delta + (1-\delta)/H^2 - 1/(H+1)^2}}.$$
+
+Así, $H^* = H$ cuando $\rho_{H-1}^* \leq \rho < \rho_H^*$, con $\rho_0^* = 0$. Por ejemplo,
+
+$$\rho_1^* = \sqrt{\frac{0{,}05}{0{,}05 + 0{,}95 - 0{,}25}} = \sqrt{\frac{1}{15}} \approx 0{,}2582.$$
+
+```{r}
+
+
+rho_corte <- function(H, delta = 0.05) {
+  denom <- delta + (1 - delta) / H^2 - 1 / (H + 1)^2
+  if (denom <= 0) return(NA_real_)  
+  sqrt(delta / denom)
+}
+
+Hmax <- 8
+cortes <- sapply(1:Hmax, rho_corte)
+
+
+tabla1 <- data.frame(
+  H_star = 1:Hmax,
+  intervalo = sapply(1:Hmax, function(H) {
+    inf <- if (H == 1) 0 else cortes[H - 1]
+    sprintf("%.4f <= rho < %.4f", inf, cortes[H])
+  })
+)
+knitr::kable(tabla1, col.names = c("$H^*$", "Intervalo de correlación"),
+             caption = "Intervalos de $\\rho$ para cada número de estratos ($\\delta = 5\\%$).")
+```
+
+```{r}
+
+
+rho_seq <- seq(0, cortes[Hmax], by = 0.0005)
+H_seq <- sapply(rho_seq, H_estrella, delta = delta)
+
+plot(rho_seq, H_seq, type = "s", lwd = 2, col = "blue",
+     xlab = expression(rho), ylab = expression(H_aster), yaxt = "n")
+axis(2, at = 1:8)
+grid()
+```
+
+# Recorrido con $\rho$ creciente
+
+```{r}
+
+
+rhos <- c(0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55,
+          0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 0.99)
+
+
+round(sapply(1:5, FR, rho = 0.75), 4)
+round(100 * sapply(1:4, ganancia, rho = 0.75), 2)
+
+tabla2 <- do.call(rbind, lapply(rhos, function(r) {
+  Hs <- H_estrella(r, delta)
+  data.frame(
+    rho = r, H_star = Hs,
+    G_ult_aceptado = if (Hs > 1) round(100 * ganancia(Hs - 1, r), 2) else NA,
+    G_prim_rechazado = round(100 * ganancia(Hs, r), 2),
+    FR_H_star = round(FR(Hs, r), 4),
+    reduccion = round(100 * (1 - FR(Hs, r)), 2)
+  )
+}))
+
+knitr::kable(tabla2, col.names = c("$\\rho$", "$H^*$", "$G(H^*-1)$ (%)",
+                                   "$G(H^*)$ (%)", "$FR(H^*)$", "Reducción (%)"),
+             caption = "Resultados para valores crecientes de $\\rho$.")
+```
+
+# Comparación para seis niveles de correlación
+
+Se evalúan $\rho = 0{,}5,\ 0{,}6,\ 0{,}7,\ 0{,}8,\ 0{,}9,\ 0{,}95$ con $H = 1,\ldots,10$.
+
+```{r}
+
+
+rhos6 <- c(0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
+Hvals <- 1:10
+cols <- c("blue", "red", "seagreen", "orange", "purple", "black")
+pchs <- c(16, 15, 17, 18, 16, 4)
+
+matplot(Hvals, t(sapply(Hvals, FR, rho = rhos6)), type = "b",
+        pch = pchs, col = cols, lty = 1, lwd = 2,
+        xlab = "H", ylab = expression(FR(H, rho)), ylim = c(0, 1))
+legend("topright", legend = paste0("rho = ", rhos6), col = cols,
+       pch = pchs, lty = 1, bty = "n")
+grid()
+```
+
+Todas las curvas parten de 1 y se aproximan a su piso $1 - \rho^2$.
+
+```{r}
+
+
+tabla3 <- t(sapply(Hvals, FR, rho = rhos6))
+rownames(tabla3) <- Hvals
+colnames(tabla3) <- paste0("rho = ", rhos6)
+tabla3 <- rbind(tabla3, `1 - rho^2` = 1 - rhos6^2)
+
+knitr::kable(round(tabla3, 4), caption = "Factor de reducción.")
+```
+
+```{r}
+
+
+pasos <- 1:9
+matplot(pasos, t(sapply(pasos, ganancia, rho = rhos6)), type = "b",
+        pch = pchs, col = cols, lty = 1, lwd = 2, log = "y",
+        ylim = c(0.05, 100), yaxt = "n",
+        xlab = "H (paso de H a H+1)",
+        ylab = "G(H, rho) en % (escala logarítmica)")
+axis(2, at = c(0.1, 1, 10, 100), labels = c("0,1", "1", "10", "100"))
+abline(h = 5, lty = 2, col = "grey50")
+text(8.5, 6.5, "Umbral 5 %")
+legend("topright", legend = paste0("rho = ", rhos6), col = cols,
+       pch = pchs, lty = 1, bty = "n")
+grid()
+```
+
+```{r}
+
+
+tabla4 <- round(100 * t(sapply(pasos, ganancia, rho = rhos6)), 2)
+rownames(tabla4) <- paste0(pasos, " -> ", pasos + 1)
+colnames(tabla4) <- paste0("rho = ", rhos6)
+knitr::kable(tabla4, caption = "Ganancia relativa (%).")
+
+umbrales <- c(0.10, 0.05, 0.01)
+tabla5 <- t(sapply(umbrales, function(d) sapply(rhos6, function(r) H_estrella(r, d))))
+rownames(tabla5) <- paste0(100 * umbrales, "%")
+colnames(tabla5) <- paste0("rho = ", rhos6)
+knitr::kable(tabla5, caption = "$H^*$ según el umbral. Un umbral más exigente admite más estratos.")
+```
+
+# Análisis
+
+- **Correlación baja (**$\rho < 0{,}2582$): ni siquiera el segundo estrato reduce la varianza en un 5%; no se justifica estratificar con $X$, aunque la ganancia no sea nula.
+- **Correlación media (**$0{,}2582 \leq \rho < 0{,}7330$): bastan 2 o 3 estratos.
+- **Correlación alta (**$0{,}7330 \leq \rho < 0{,}9112$): se requieren 4 o 5 estratos.
+- **Correlación muy alta (**$\rho \geq 0{,}9112$): la regla pide 6 o más. Los intervalos se estrechan, así que un pequeño aumento de $\rho$ puede cambiar $H^*$.
+- **Caso límite (**$\rho = 1$): $FR(H) = 1/H^2$ y $G(H) = 1 - (H/(H+1))^2 < 5\%$ por primera vez en $H = 39$. No es correcto afirmar que 5 o 6 estratos bastan para cualquier $\rho$: una ganancia relativa puede superar el 5% aun cuando la mejora absoluta sea modesta.
+
+```{r}
+
+H <- 1
+while (ganancia(H, 1) >= 0.05) H <- H + 1
+H
+```
+
+# Conclusiones
+
+El número de estratos recomendado no disminuye al aumentar $\rho$: permanece constante por tramos y sube un escalón al cruzar cada valor $\rho_H^*$. Con correlaciones moderadas bastan pocos estratos porque el término $1 - \rho^2$ limita lo que se puede ganar; con $\rho$ cercano a 1 el piso es pequeño y la regla admite más estratos. La decisión final también debe considerar el umbral $\delta$ elegido, el tamaño de muestra disponible en cada estrato y el costo de construirlos.
+
+#
